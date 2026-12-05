@@ -14,7 +14,8 @@ object SmsImporter {
     /**
      * Reads inbox messages received at or after [sinceMillis], parses the ones
      * that look like transactions, and stores any that are new. Requires the
-     * READ_SMS permission to have been granted by the caller.
+     * READ_SMS permission to have been granted by the caller. Hardened so that a
+     * single malformed message can never crash the import.
      */
     suspend fun importInbox(
         context: Context,
@@ -34,17 +35,26 @@ object SmsImporter {
         val args = arrayOf(sinceMillis.toString())
         val sort = "${Telephony.Sms.DATE} DESC"
 
-        context.contentResolver.query(uri, projection, selection, args, sort)?.use { c ->
-            val addrIdx = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
-            val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
-            val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+        val cursor = context.contentResolver.query(uri, projection, selection, args, sort)
+            ?: return@withContext Result(0, 0)
+
+        cursor.use { c ->
+            val addrIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
+            val bodyIdx = c.getColumnIndex(Telephony.Sms.BODY)
+            val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
+            if (bodyIdx < 0 || dateIdx < 0) return@withContext Result(0, 0)
+
             while (c.moveToNext()) {
                 scanned++
-                val sender = c.getString(addrIdx)
-                val body = c.getString(bodyIdx)
-                val date = c.getLong(dateIdx)
-                val parsed = SmsParser.parse(sender, body, date) ?: continue
-                if (repo.insertSmsTransaction(parsed)) imported++
+                try {
+                    val sender = if (addrIdx >= 0) c.getString(addrIdx) else null
+                    val body = c.getString(bodyIdx) ?: continue
+                    val date = c.getLong(dateIdx)
+                    val parsed = SmsParser.parse(sender, body, date) ?: continue
+                    if (repo.insertSmsTransaction(parsed)) imported++
+                } catch (e: Exception) {
+                    // Skip any single problematic message; never abort the whole import.
+                }
             }
         }
         Result(scanned = scanned, imported = imported)

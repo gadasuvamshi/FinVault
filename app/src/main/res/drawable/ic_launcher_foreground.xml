@@ -10,9 +10,9 @@
         android:pathData="M54,28 L74,36 L74,54 C74,66 66,76 54,82 C42,76 34,66 34,54 L34,36 Z" />
     <!-- Rupee mark -->
     <path
-        android:fillColor="#0E7C66"
+        android:fillColor="#2F6BFF"
         android:pathData="M48,44 L60,44 M48,50 L60,50 M48,44 C48,44 58,44 58,51 C58,58 48,56 48,56 L58,66 M48,56 L52,56"
-        android:strokeColor="#0E7C66"
+        android:strokeColor="#2F6BFF"
         android:strokeWidth="3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />

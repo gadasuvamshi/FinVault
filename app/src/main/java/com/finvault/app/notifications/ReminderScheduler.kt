@@ -6,11 +6,20 @@ import android.content.Context
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.finvault.app.security.SecurePrefs
 import java.util.concurrent.TimeUnit
 
 object ReminderScheduler {
     const val CHANNEL_ID = "bill_reminders"
     private const val WORK_NAME = "finvault_daily_bill_check"
+    private const val PREF_REMINDERS_ENABLED = "reminders_enabled"
+
+    fun remindersEnabled(context: Context): Boolean =
+        SecurePrefs.get(context).getBoolean(PREF_REMINDERS_ENABLED, true)
+
+    fun setRemindersEnabled(context: Context, enabled: Boolean) {
+        SecurePrefs.get(context).edit().putBoolean(PREF_REMINDERS_ENABLED, enabled).apply()
+    }
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

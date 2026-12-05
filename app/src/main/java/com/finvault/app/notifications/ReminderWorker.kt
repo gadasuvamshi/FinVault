@@ -19,6 +19,8 @@ class ReminderWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!ReminderScheduler.remindersEnabled(applicationContext)) return Result.success()
+
         val app = applicationContext as FinVaultApp
         val statuses = app.repository.obligationStatuses()
 

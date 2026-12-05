@@ -30,6 +30,8 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 repo.insertSmsTransaction(parsed)
+            } catch (e: Exception) {
+                // Never let a capture failure crash; the message can still be imported later.
             } finally {
                 pending.finish()
             }

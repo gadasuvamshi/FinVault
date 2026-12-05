@@ -104,9 +104,18 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
     fun loadSuggestions() = viewModelScope.launch { _suggestions.value = repo.suggestBudgets(3) }
 
     fun importSms(context: Context, days: Int) = viewModelScope.launch {
-        val since = System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
-        val result = SmsImporter.importInbox(context, repo, since)
-        _message.value = "Imported ${result.imported} new transactions from ${result.scanned} messages."
+        _message.value = "Reading your SMS…"
+        try {
+            val since = System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
+            val result = SmsImporter.importInbox(context, repo, since)
+            _message.value = if (result.scanned == 0) {
+                "No SMS found to scan. Make sure SMS permission is allowed."
+            } else {
+                "Imported ${result.imported} new transactions from ${result.scanned} messages."
+            }
+        } catch (e: Exception) {
+            _message.value = "Couldn't import SMS: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     // ---- Backup (suspend wrappers; called from Activity SAF callbacks) ----

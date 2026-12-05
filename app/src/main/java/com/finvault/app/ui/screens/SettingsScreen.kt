@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
@@ -45,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.finvault.app.backup.BackupManager
+import com.finvault.app.notifications.ReminderScheduler
 import com.finvault.app.security.AppLock
 import com.finvault.app.security.BiometricAuth
 import com.finvault.app.ui.FinanceViewModel
@@ -58,6 +60,7 @@ fun SettingsScreen(vm: FinanceViewModel) {
 
     var lockEnabled by remember { mutableStateOf(AppLock.isLockEnabled(context)) }
     var biometricEnabled by remember { mutableStateOf(AppLock.isBiometricEnabled(context)) }
+    var remindersEnabled by remember { mutableStateOf(ReminderScheduler.remindersEnabled(context)) }
     var showPinDialog by remember { mutableStateOf(false) }
 
     var pendingExportPassword by remember { mutableStateOf("") }
@@ -208,17 +211,40 @@ fun SettingsScreen(vm: FinanceViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = {
-                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
-                if (granted) vm.importSms(context, 120)
-                else smsPermLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
-            }) { Text("Import last 120 days of SMS") }
-            Spacer(Modifier.height(6.dp))
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                OutlinedButton(onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                    Text("Allow reminder notifications")
-                }
+            Button(
+                onClick = {
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+                    if (granted) vm.importSms(context, 120)
+                    else smsPermLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Import last 120 days of SMS") }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SettingsSection(icon = Icons.Filled.Notifications, title = "Reminders") {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Bill & EMI reminders", style = MaterialTheme.typography.bodyMedium)
+                Switch(
+                    checked = remindersEnabled,
+                    onCheckedChange = { want ->
+                        remindersEnabled = want
+                        ReminderScheduler.setRemindersEnabled(context, want)
+                        if (want && android.os.Build.VERSION.SDK_INT >= 33) {
+                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                )
             }
+            Text(
+                "Get a heads-up a few days before rent, EMIs and loans are due.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Spacer(Modifier.height(12.dp))

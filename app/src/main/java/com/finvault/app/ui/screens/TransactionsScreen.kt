@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -54,7 +52,7 @@ import com.finvault.app.util.Format
 fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () -> Unit) {
     val transactions by vm.monthTransactions.collectAsState()
     val label by vm.monthLabel.collectAsState()
-    var deleting by remember { mutableStateOf<TransactionEntity?>(null) }
+    var details by remember { mutableStateOf<TransactionEntity?>(null) }
 
     if (showAdd) {
         AddTransactionDialog(
@@ -66,15 +64,26 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
         )
     }
 
-    deleting?.let { tx ->
+    details?.let { tx ->
         AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this transaction?") },
-            text = { Text("${tx.merchant ?: tx.category} · ${Format.money(tx.amount)}") },
-            confirmButton = {
-                TextButton(onClick = { vm.deleteTransaction(tx); deleting = null }) { Text("Delete") }
+            onDismissRequest = { details = null },
+            title = { Text(tx.merchant?.takeIf { it.isNotBlank() } ?: tx.category) },
+            text = {
+                Column {
+                    DetailLine("Amount", (if (tx.direction == Direction.DEBIT) "- " else "+ ") + Format.money(tx.amount))
+                    DetailLine("Type", if (tx.direction == Direction.DEBIT) "Spent" else "Received")
+                    DetailLine("Category", tx.category)
+                    tx.account?.let { DetailLine("Account", it) }
+                    DetailLine("When", Format.dateTime(tx.timestamp))
+                    DetailLine("Source", if (tx.source == "SMS") "Auto from SMS" else "Manual")
+                    tx.note?.let { DetailLine("Note", it) }
+                    tx.rawMessage?.let {
+                        Spacer(Modifier.height(8.dp))
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+            confirmButton = { TextButton(onClick = { details = null }) { Text("Close") } }
         )
     }
 
@@ -89,7 +98,7 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         item { Spacer(Modifier.height(8.dp)) }
         items(transactions, key = { it.id }) { tx ->
-            TransactionRow(tx, onLongPress = { deleting = tx })
+            TransactionRow(tx, onClick = { details = tx })
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         }
         item { Spacer(Modifier.height(80.dp)) }
@@ -97,12 +106,12 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
 }
 
 @Composable
-private fun TransactionRow(tx: TransactionEntity, onLongPress: () -> Unit) {
+private fun TransactionRow(tx: TransactionEntity, onClick: () -> Unit) {
     val isDebit = tx.direction == Direction.DEBIT
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onLongPress() }
+            .clickable { onClick() }
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -229,4 +238,15 @@ private fun AddTransactionDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+private fun DetailLine(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
 }
