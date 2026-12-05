@@ -1,0 +1,135 @@
+package com.finvault.app.sms
+
+import com.finvault.app.data.Categories
+import com.finvault.app.data.Direction
+import com.finvault.app.data.Source
+import com.finvault.app.data.entities.TransactionEntity
+import java.security.MessageDigest
+
+/**
+ * Turns a bank / UPI transaction SMS into a TransactionEntity.
+ *
+ * It is deliberately conservative: a message must contain BOTH a recognisable
+ * amount AND a debit/credit word, and must not look like an OTP or a pending
+ * collect-request. Anything it isn't sure about returns null and can still be
+ * added manually.
+ */
+object SmsParser {
+
+    private val amountRegex = Regex(
+        """(?:rs|inr|₹)\.?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val accountRegex = Regex(
+        """(?:a\/c|ac|acct|account|card)\s*(?:no\.?|number)?\s*[xX*#]+\s*([0-9]{3,4})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val refRegex = Regex(
+        """(?:ref(?:erence)?\s*(?:no\.?|id)?|txn\s*id|transaction\s*id|upi\s*ref(?:erence)?\s*(?:no\.?)?)[:\s]*([0-9]{6,})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val debitWords = listOf(
+        "debited", "debit", "spent", "paid", "withdrawn", "purchase",
+        "deducted", "sent to", "sent rs", "sent inr", "transferred to"
+    )
+    private val creditWords = listOf(
+        "credited", "credit", "received", "deposited", "added to", "refunded", "refund"
+    )
+    private val skipWords = listOf(
+        "otp", "one time password", "requesting", "collect request",
+        "requested money", "is requesting", "payment request",
+        "will be debited", "has requested", "e-mandate", "verification code"
+    )
+    // "to <merchant>" style counterparty extraction
+    private val toRegex = Regex(
+        """(?:to|at|towards|in favour of)\s+([A-Za-z0-9&@.\- ]{3,40}?)(?:\s+(?:on|ref|for|a/c|upi|avl|bal|txn)|[.,\n]|$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val fromRegex = Regex(
+        """from\s+([A-Za-z0-9&@.\- ]{3,40}?)(?:\s+(?:on|ref|for|a/c|upi|avl|bal|txn)|[.,\n]|$)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun parse(sender: String?, body: String?, timestampMillis: Long): TransactionEntity? {
+        if (body.isNullOrBlank()) return null
+        val lower = body.lowercase()
+
+        // Skip OTPs / pending requests unless they clearly completed a payment.
+        val looksLikeSkip = skipWords.any { lower.contains(it) }
+        val hasDebit = debitWords.any { lower.contains(it) }
+        val hasCredit = creditWords.any { lower.contains(it) }
+        if (looksLikeSkip && !(hasDebit || hasCredit)) return null
+        if (lower.contains("otp") && !(hasDebit || hasCredit)) return null
+        if (!hasDebit && !hasCredit) return null
+
+        val amount = extractAmount(body) ?: return null
+        if (amount <= 0.0) return null
+
+        // If both appear, prefer debit only when a debit verb comes first.
+        val direction = resolveDirection(lower, hasDebit, hasCredit)
+
+        val account = accountRegex.find(body)?.groupValues?.getOrNull(1)?.let { "xx$it" }
+        val ref = refRegex.find(body)?.groupValues?.getOrNull(1)
+        val merchant = extractMerchant(body, direction)
+        val category = Categories.guess(merchant ?: body, direction)
+
+        val dedupeKey = sha256(
+            "$timestampMillis|$amount|$direction|${account ?: ""}|${ref ?: sender ?: ""}"
+        )
+
+        return TransactionEntity(
+            amount = amount,
+            direction = direction,
+            category = category,
+            merchant = merchant,
+            account = account?.let { if (sender != null) "${bankTag(sender)} $it".trim() else it },
+            source = Source.SMS,
+            note = null,
+            timestamp = timestampMillis,
+            rawMessage = body.take(400),
+            dedupeKey = dedupeKey
+        )
+    }
+
+    private fun resolveDirection(lower: String, hasDebit: Boolean, hasCredit: Boolean): String {
+        if (hasDebit && !hasCredit) return Direction.DEBIT
+        if (hasCredit && !hasDebit) return Direction.CREDIT
+        // Both present (e.g. "credited to merchant, debited from your a/c"): use the earliest verb.
+        val firstDebit = debitWords.mapNotNull { idx(lower, it) }.minOrNull() ?: Int.MAX_VALUE
+        val firstCredit = creditWords.mapNotNull { idx(lower, it) }.minOrNull() ?: Int.MAX_VALUE
+        return if (firstDebit <= firstCredit) Direction.DEBIT else Direction.CREDIT
+    }
+
+    private fun idx(text: String, needle: String): Int? =
+        text.indexOf(needle).let { if (it >= 0) it else null }
+
+    private fun extractAmount(body: String): Double? {
+        val match = amountRegex.find(body) ?: return null
+        val raw = match.groupValues[1].replace(",", "")
+        return raw.toDoubleOrNull()
+    }
+
+    private fun extractMerchant(body: String, direction: String): String? {
+        val regex = if (direction == Direction.CREDIT) fromRegex else toRegex
+        val m = regex.find(body)?.groupValues?.getOrNull(1)?.trim()
+        if (!m.isNullOrBlank() && m.length in 3..40) {
+            return m.replace(Regex("\\s+"), " ").trim().trim('.', ',', '-')
+        }
+        return null
+    }
+
+    /** Pull a rough bank tag out of an SMS short-code like "VM-HDFCBK" -> "HDFCBK". */
+    private fun bankTag(sender: String): String {
+        val parts = sender.split("-")
+        val tag = parts.lastOrNull()?.filter { it.isLetter() } ?: ""
+        return tag.take(8)
+    }
+
+    private fun sha256(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+}

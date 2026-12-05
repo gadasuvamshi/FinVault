@@ -1,0 +1,23 @@
+# Android / Gradle
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Keep the Gradle wrapper properties, ignore downloaded dists
+# (wrapper jar is regenerated in CI via `gradle wrapper`)
+
+# Keystores / secrets (never commit these)
+*.jks
+*.keystore
+keystore.properties
+
+# Build outputs
+*.apk
+*.aab
