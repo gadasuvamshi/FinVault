@@ -2,7 +2,6 @@ package com.finvault.app
 
 import com.finvault.app.data.Categories
 import com.finvault.app.data.Direction
-import com.finvault.app.sms.BillParser
 import com.finvault.app.sms.SmsParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -87,15 +86,5 @@ class SmsParserTest {
     fun statementSummaryIsNotATransaction() {
         val body = "Your Slice bill: Total amount due Rs 2,340, due on 05-01-2026. Pay now."
         assertNull(SmsParser.parse("AX-SLICE", body, ts))
-    }
-
-    @Test
-    fun detectsSliceBillWithCorrectDueDay() {
-        val body = "Your Slice bill of Rs 2,340 is generated. Total amount due Rs 2,340, due on 05-01-2026. Pay now."
-        val bill = BillParser.parse("AX-SLICE", body, ts)
-        assertNotNull(bill)
-        assertEquals("Slice", bill!!.issuer)
-        assertEquals(2340.0, bill.amount, 0.001)
-        assertEquals(5, bill.dueDayOfMonth)
     }
 }

@@ -73,8 +73,8 @@ object SmsParser {
         if (body.isNullOrBlank()) return null
         val lower = body.lowercase()
 
-        // A statement / bill summary is a bill (handled by BillParser), not a spend —
-        // don't also log it as a transaction (would double-count).
+        // A statement / bill summary ("total amount due…") is not a spend — don't
+        // log it as a transaction (its amount is a balance, not money that moved).
         if (lower.contains("total amount due") || lower.contains("minimum amount due") ||
             lower.contains("min amount due") || lower.contains("amount payable") ||
             lower.contains("statement")

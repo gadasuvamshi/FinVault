@@ -93,7 +93,10 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
             accts.filter { it.kind == AccountKind.BANK }.map { b ->
                 val last4 = b.last4
                 val delta = if (last4.isNullOrBlank()) 0.0 else txns
-                    .filter { it.account?.contains(last4) == true && it.timestamp > b.balanceAsOf }
+                    .filter { tx ->
+                        val a = tx.account
+                        if (!a.isNullOrBlank()) a.contains(last4) else tx.rawMessage?.contains(last4) == true
+                    }
                     .sumOf { if (it.direction == Direction.CREDIT) it.amount else -it.amount }
                 BankView(b, b.balance + delta, delta)
             }
@@ -145,8 +148,7 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
             _message.value = if (result.scanned == 0) {
                 "No SMS found to scan. Make sure SMS permission is allowed."
             } else {
-                val base = "Imported ${result.imported} new transactions from ${result.scanned} messages."
-                if (result.billsFound > 0) "$base Found ${result.billsFound} bill(s) — see Bills." else base
+                "Imported ${result.imported} new transactions from ${result.scanned} messages."
             }
         } catch (e: Exception) {
             _message.value = "Couldn't import SMS: ${e.message ?: e.javaClass.simpleName}"

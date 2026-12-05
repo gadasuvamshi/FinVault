@@ -245,7 +245,7 @@ private fun BankDialog(
                 OutlinedTextField(
                     value = balance,
                     onValueChange = { balance = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Current amount (₹)") }, singleLine = true,
+                    label = { Text("Balance (₹)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -259,7 +259,8 @@ private fun BankDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Add the last 4 digits and new UPI/bank SMS for this account will update the balance automatically.",
+                    "Add the last 4 digits and every matching UPI/bank SMS is added to this balance. " +
+                        "Tip: enter 0 to let your SMS build the balance from scratch.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

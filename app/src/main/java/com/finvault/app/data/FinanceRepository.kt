@@ -71,40 +71,6 @@ class FinanceRepository(
     suspend fun updateObligation(o: ObligationEntity) = obligationDao.update(o)
     suspend fun deleteObligation(o: ObligationEntity) = obligationDao.delete(o)
 
-    /**
-     * Create or refresh a bill detected from a statement SMS (Slice, Amazon Pay
-     * Later, HDFC loan…). One bill per issuer: a later statement updates its
-     * amount and due date instead of adding a duplicate. Returns true if a new
-     * bill was created. Call only with the newest SMS per issuer.
-     */
-    suspend fun upsertBillFromSms(bill: com.finvault.app.sms.BillParser.DetectedBill): Boolean {
-        val existing = obligationDao.getAllOnce().firstOrNull { it.name.equals(bill.issuer, ignoreCase = true) }
-        return if (existing != null) {
-            obligationDao.update(
-                existing.copy(
-                    amount = bill.amount,
-                    dueDayOfMonth = bill.dueDayOfMonth,
-                    active = true
-                )
-            )
-            false
-        } else {
-            obligationDao.insert(
-                ObligationEntity(
-                    name = bill.issuer,
-                    kind = bill.kind,
-                    amount = bill.amount,
-                    dueDayOfMonth = bill.dueDayOfMonth,
-                    category = bill.category,
-                    reminderDaysBefore = 3,
-                    active = true,
-                    note = "Auto-added from SMS"
-                )
-            )
-            true
-        }
-    }
-
     /** Mark this month's instalment paid and log it as a transaction. */
     suspend fun markObligationPaid(o: ObligationEntity, timestamp: Long = System.currentTimeMillis()) {
         val ym = DateUtils.formatYm(DateUtils.currentYearMonth())
