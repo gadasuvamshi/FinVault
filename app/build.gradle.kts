@@ -13,8 +13,8 @@ android {
         applicationId = "com.finvault.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.5"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -96,6 +96,11 @@ dependencies {
 
     // Fingerprint / device-credential lock
     implementation("androidx.biometric:biometric:1.1.0")
+    // Force a modern Fragment: biometric:1.1.0 otherwise drags in fragment 1.2.x,
+    // whose FragmentActivity rejects the request codes the Activity Result API
+    // (permission/file launchers) generates -> "Can only use lower 16 bits for
+    // requestCode" crash when importing SMS.
+    implementation("androidx.fragment:fragment-ktx:1.8.3")
 
     // WorkManager — schedules offline bill reminders (no network used)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
