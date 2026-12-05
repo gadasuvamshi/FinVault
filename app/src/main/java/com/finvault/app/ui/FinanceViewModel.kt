@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.finvault.app.backup.BackupManager
+import com.finvault.app.data.BankNames
 import com.finvault.app.data.Direction
 import com.finvault.app.data.FinanceCalc
 import com.finvault.app.data.FinanceRepository
@@ -38,8 +39,22 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
 
     data class BudgetRow(val category: String, val spent: Double, val limit: Double)
 
-    /** A bank with its balance adjusted by matching SMS captured since it was set. */
-    data class BankView(val account: AccountEntity, val balance: Double, val fromSms: Double)
+    /**
+     * A bank account discovered automatically from your SMS.
+     *  - [name]/[last4] are read straight from the messages (no configuration).
+     *  - [fromSms] is the net of every matching SMS (credits +, debits −).
+     *  - [balance] = your set opening amount (if any) + [fromSms]; it keeps
+     *    updating itself as new SMS arrive.
+     *  - [opening] holds the stored opening row, so "set current balance" can
+     *    update it; null means you haven't set one yet.
+     */
+    data class BankView(
+        val name: String,
+        val last4: String,
+        val balance: Double,
+        val fromSms: Double,
+        val opening: AccountEntity?
+    )
 
     private val monthLabelFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
     private val month = MutableStateFlow(DateUtils.currentYearMonth())
@@ -87,20 +102,54 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
         .map { list -> list.filter { it.kind == AccountKind.CREDIT } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Banks with their balance auto-adjusted by matching SMS (by account last-4). */
+    /**
+     * Bank accounts derived automatically from your SMS — no account numbers to
+     * hard-code, nothing to configure, so the app is shareable. Every bank SMS
+     * names the bank and the account; we group transactions by (bank, last-4)
+     * and keep a running balance. A stored "opening" row (set once via "set
+     * current balance") is added on top; otherwise the balance is the pure net
+     * of all matching SMS.
+     */
     val bankViews: StateFlow<List<BankView>> =
         combine(repo.accounts, repo.allTransactions) { accts, txns ->
-            accts.filter { it.kind == AccountKind.BANK }.map { b ->
-                val last4 = b.last4
-                val delta = if (last4.isNullOrBlank()) 0.0 else txns
-                    .filter { tx ->
-                        val a = tx.account
-                        if (!a.isNullOrBlank()) a.contains(last4) else tx.rawMessage?.contains(last4) == true
-                    }
-                    .sumOf { if (it.direction == Direction.CREDIT) it.amount else -it.amount }
-                BankView(b, b.balance + delta, delta)
+            val manual = accts.filter { it.kind == AccountKind.BANK }
+            // Group SMS-derived transactions by the account they name.
+            val groups = LinkedHashMap<String, MutableList<TransactionEntity>>()
+            val meta = HashMap<String, Pair<String, String>>() // key -> (name, last4)
+            for (tx in txns) {
+                val last4 = accountLast4(tx) ?: continue
+                val name = BankNames.detect(tx.rawMessage ?: tx.account) ?: "Bank"
+                val key = "$name|$last4"
+                groups.getOrPut(key) { mutableListOf() }.add(tx)
+                meta[key] = name to last4
             }
+            val usedOpening = HashSet<Long>()
+            val detected = groups.map { (key, list) ->
+                val (name, last4) = meta.getValue(key)
+                val net = list.sumOf { if (it.direction == Direction.CREDIT) it.amount else -it.amount }
+                // Link a stored opening row: by last-4 first, else a by-name row
+                // that has no last-4 yet (e.g. a bank you added manually before).
+                val opening = manual.firstOrNull { it.last4 == last4 }
+                    ?: manual.firstOrNull { it.last4.isNullOrBlank() && it.name.equals(name, true) }
+                opening?.let { usedOpening.add(it.id) }
+                BankView(opening?.name ?: name, last4, (opening?.balance ?: 0.0) + net, net, opening)
+            }
+            // Manually-added banks that no SMS matched (cash, wallets, a bank with
+            // no messages yet) still show with the balance you entered.
+            val manualOnly = manual.filter { it.id !in usedOpening }
+                .map { BankView(it.name, it.last4 ?: "", it.balance, 0.0, it) }
+            detected + manualOnly
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** The account's last 4 digits, read from the parsed account tag or raw SMS. */
+    private fun accountLast4(tx: TransactionEntity): String? {
+        tx.account?.let { a -> Regex("(\\d{3,4})").findAll(a).lastOrNull()?.value?.let { return it } }
+        tx.rawMessage?.let { r ->
+            Regex("""(?:a\/c|ac|acct|account)\s*(?:no\.?|number)?\s*[xX*#]+\s*(\d{3,4})""", RegexOption.IGNORE_CASE)
+                .find(r)?.groupValues?.getOrNull(1)?.let { return it }
+        }
+        return null
+    }
 
     private val _suggestions = MutableStateFlow<List<BudgetSuggestion>>(emptyList())
     val suggestions: StateFlow<List<BudgetSuggestion>> = _suggestions.asStateFlow()
@@ -133,6 +182,36 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
     fun saveAccount(a: AccountEntity) = viewModelScope.launch { repo.saveAccount(a) }
     fun updateAccount(a: AccountEntity) = viewModelScope.launch { repo.updateAccount(a) }
     fun deleteAccount(a: AccountEntity) = viewModelScope.launch { repo.deleteAccount(a) }
+
+    /**
+     * Tell the app what a detected account's balance is *right now*. We store the
+     * opening as (entered − netSoFar) so the shown balance equals what you typed
+     * today and then moves on its own with every new SMS. Set it once.
+     */
+    fun setBankBalance(bv: BankView, currentBalance: Double) = viewModelScope.launch {
+        val opening = currentBalance - bv.fromSms
+        val existing = bv.opening
+        if (existing != null) {
+            repo.updateAccount(
+                existing.copy(
+                    name = bv.name, kind = AccountKind.BANK,
+                    last4 = bv.last4.ifBlank { null }, balance = opening
+                )
+            )
+        } else {
+            repo.saveAccount(
+                AccountEntity(
+                    name = bv.name, kind = AccountKind.BANK,
+                    last4 = bv.last4.ifBlank { null }, balance = opening
+                )
+            )
+        }
+    }
+
+    /** Forget a detected account's opening override (its balance reverts to the SMS net). */
+    fun clearBankOpening(bv: BankView) = viewModelScope.launch {
+        bv.opening?.let { repo.deleteAccount(it) }
+    }
 
     fun setBudget(category: String, limit: Double) = viewModelScope.launch { repo.setBudget(category, limit) }
     fun removeBudget(category: String) = viewModelScope.launch { repo.removeBudget(category) }

@@ -56,13 +56,18 @@ fun AccountsScreen(vm: FinanceViewModel) {
     var editingCard by remember { mutableStateOf<AccountEntity?>(null) }
 
     if (addingBank) {
-        BankDialog(existing = null, prefillBalance = null, onDismiss = { addingBank = false },
-            onSave = { vm.saveAccount(it); addingBank = false }, onDelete = null)
+        AddBankDialog(onDismiss = { addingBank = false },
+            onSave = { vm.saveAccount(it); addingBank = false })
     }
     editingBank?.let { bv ->
-        BankDialog(existing = bv.account, prefillBalance = bv.balance, onDismiss = { editingBank = null },
-            onSave = { vm.updateAccount(it); editingBank = null },
-            onDelete = { vm.deleteAccount(bv.account); editingBank = null })
+        BankBalanceDialog(
+            bv = bv,
+            onDismiss = { editingBank = null },
+            onSave = { amt -> vm.setBankBalance(bv, amt); editingBank = null },
+            onClear = if (bv.opening != null) {
+                { vm.clearBankOpening(bv); editingBank = null }
+            } else null
+        )
     }
     if (addingCard) {
         CardDialog(existing = null, onDismiss = { addingCard = false },
@@ -86,15 +91,17 @@ fun AccountsScreen(vm: FinanceViewModel) {
         Spacer(Modifier.height(8.dp))
         if (banks.isEmpty()) {
             Text(
-                "Add the banks you use (HDFC, Axis…) and the amount in each. Add the account's " +
-                    "last 4 digits too, and matching SMS will update that balance automatically.",
+                "Your bank accounts show up here on their own. Import your SMS (or just receive " +
+                    "one) and FinVault reads the bank and account from each message and keeps a " +
+                    "running balance — nothing to set up. Tap an account to tell it your real " +
+                    "balance once; it stays in sync after that.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
         } else {
             banks.forEach { bv ->
-                val b = bv.account
+                val balanceColor = if (bv.balance >= 0) GreenUp else RedDown
                 Card(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editingBank = bv },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -105,12 +112,16 @@ fun AccountsScreen(vm: FinanceViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(b.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(bv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             val sub = buildString {
-                                if (!b.last4.isNullOrBlank()) append("xx${b.last4}")
+                                if (bv.last4.isNotBlank()) append("••${bv.last4}")
                                 if (bv.fromSms != 0.0) {
                                     if (isNotEmpty()) append(" · ")
-                                    append((if (bv.fromSms >= 0) "+" else "-") + Format.money(kotlin.math.abs(bv.fromSms)) + " from SMS")
+                                    append((if (bv.fromSms >= 0) "+" else "−") + Format.money(kotlin.math.abs(bv.fromSms)) + " from SMS")
+                                }
+                                if (bv.opening == null && bv.last4.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("tap to set balance")
                                 }
                             }
                             if (sub.isNotBlank()) {
@@ -118,14 +129,14 @@ fun AccountsScreen(vm: FinanceViewModel) {
                             }
                         }
                         Text(Format.money(bv.balance), style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold, color = GreenUp)
+                            fontWeight = FontWeight.SemiBold, color = balanceColor)
                     }
                 }
             }
         }
         OutlinedButton(onClick = { addingBank = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Add, contentDescription = null)
-            Text("  Add bank")
+            Text("  Add a bank / wallet manually")
         }
 
         Spacer(Modifier.height(24.dp))
@@ -218,27 +229,77 @@ private fun CreditCardItem(c: AccountEntity, onClick: () -> Unit) {
     }
 }
 
+/** Tell a detected account its real current balance (set once; auto-updates after). */
 @Composable
-private fun BankDialog(
-    existing: AccountEntity?,
-    prefillBalance: Double?,
+private fun BankBalanceDialog(
+    bv: FinanceViewModel.BankView,
     onDismiss: () -> Unit,
-    onSave: (AccountEntity) -> Unit,
-    onDelete: (() -> Unit)?
+    onSave: (Double) -> Unit,
+    onClear: (() -> Unit)?
 ) {
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var balance by remember { mutableStateOf(prefillBalance?.let { trimAmount(it) } ?: "") }
-    var last4 by remember { mutableStateOf(existing?.last4 ?: "") }
+    var balance by remember { mutableStateOf(trimAmount(bv.balance)) }
+    val amount = balance.toDoubleOrNull()
+    val title = buildString {
+        append(bv.name)
+        if (bv.last4.isNotBlank()) append(" ••${bv.last4}")
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = balance,
+                    onValueChange = { balance = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Current balance (₹)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                val net = bv.fromSms
+                Text(
+                    "Set what's in this account right now — FinVault keeps it updated from your " +
+                        "SMS from here on, so you only do this once." +
+                        if (net != 0.0) "\n\nTracked from SMS so far: " +
+                            (if (net >= 0) "+" else "−") + Format.money(kotlin.math.abs(net)) + "." else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = amount != null, onClick = { onSave(amount ?: 0.0) }) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (onClear != null) {
+                    TextButton(onClick = onClear) { Text("Clear", color = RedDown) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
+}
+
+/** Add a bank or wallet that has no SMS of its own (cash, a new account…). */
+@Composable
+private fun AddBankDialog(
+    onDismiss: () -> Unit,
+    onSave: (AccountEntity) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var balance by remember { mutableStateOf("") }
     val amount = balance.toDoubleOrNull()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Add bank" else "Edit bank") },
+        title = { Text("Add a bank / wallet") },
         text = {
             Column {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it },
-                    label = { Text("Bank name (e.g. HDFC)") }, singleLine = true,
+                    label = { Text("Name (e.g. Cash, Wallet)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -249,18 +310,10 @@ private fun BankDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = last4,
-                    onValueChange = { last4 = it.filter { ch -> ch.isDigit() }.take(4) },
-                    label = { Text("Account last 4 digits (optional)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Add the last 4 digits and every matching UPI/bank SMS is added to this balance. " +
-                        "Tip: enter 0 to let your SMS build the balance from scratch.",
+                    "Accounts that send SMS appear automatically — you only need this for cash or " +
+                        "an account with no messages.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -270,23 +323,11 @@ private fun BankDialog(
             TextButton(
                 enabled = name.isNotBlank() && amount != null,
                 onClick = {
-                    onSave(
-                        (existing ?: AccountEntity(name = "", kind = AccountKind.BANK)).copy(
-                            name = name.trim(), kind = AccountKind.BANK, balance = amount ?: 0.0,
-                            last4 = last4.ifBlank { null }, balanceAsOf = System.currentTimeMillis()
-                        )
-                    )
+                    onSave(AccountEntity(name = name.trim(), kind = AccountKind.BANK, balance = amount ?: 0.0))
                 }
             ) { Text("Save") }
         },
-        dismissButton = {
-            Row {
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Delete", color = RedDown) }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

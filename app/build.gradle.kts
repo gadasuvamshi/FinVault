@@ -13,8 +13,8 @@ android {
         applicationId = "com.finvault.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.1"
+        versionCode = 7
+        versionName = "1.3.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
