@@ -16,7 +16,8 @@ class FinVaultApp : Application() {
         repository = FinanceRepository(
             db.transactionDao(),
             db.obligationDao(),
-            db.budgetDao()
+            db.budgetDao(),
+            db.accountDao()
         )
         ReminderScheduler.ensureChannel(this)
         ReminderScheduler.schedule(this)

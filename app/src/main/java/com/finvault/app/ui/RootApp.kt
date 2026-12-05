@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
@@ -36,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.finvault.app.security.AppLock
+import com.finvault.app.ui.screens.AccountsScreen
 import com.finvault.app.ui.screens.BillsScreen
 import com.finvault.app.ui.screens.BudgetScreen
 import com.finvault.app.ui.screens.DashboardScreen
@@ -48,6 +50,7 @@ private data class Tab(val label: String, val icon: ImageVector, val canAdd: Boo
 private val tabs = listOf(
     Tab("Home", Icons.Filled.Dashboard, false),
     Tab("Spends", Icons.Filled.ReceiptLong, true),
+    Tab("Banks", Icons.Filled.AccountBalanceWallet, false),
     Tab("Bills", Icons.Filled.CalendarMonth, true),
     Tab("Budget", Icons.Filled.Savings, true),
     Tab("Settings", Icons.Filled.Settings, false)
@@ -116,9 +119,10 @@ fun RootApp(vm: FinanceViewModel) {
             when (selectedTab) {
                 0 -> DashboardScreen(vm)
                 1 -> TransactionsScreen(vm, showAdd = addRequested, onAddHandled = { addRequested = false })
-                2 -> BillsScreen(vm, showAdd = addRequested, onAddHandled = { addRequested = false })
-                3 -> BudgetScreen(vm, showAdd = addRequested, onAddHandled = { addRequested = false })
-                4 -> SettingsScreen(vm)
+                2 -> AccountsScreen(vm)
+                3 -> BillsScreen(vm, showAdd = addRequested, onAddHandled = { addRequested = false })
+                4 -> BudgetScreen(vm, showAdd = addRequested, onAddHandled = { addRequested = false })
+                5 -> SettingsScreen(vm)
             }
         }
     }

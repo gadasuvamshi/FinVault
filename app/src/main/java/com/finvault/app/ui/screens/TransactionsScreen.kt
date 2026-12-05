@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -48,11 +50,25 @@ import com.finvault.app.ui.theme.GreenUp
 import com.finvault.app.ui.theme.RedDown
 import com.finvault.app.util.Format
 
+private enum class TxSort { DATE, BANK }
+
 @Composable
 fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () -> Unit) {
     val transactions by vm.monthTransactions.collectAsState()
     val label by vm.monthLabel.collectAsState()
+    val isCurrentMonth by vm.isCurrentMonth.collectAsState()
     var details by remember { mutableStateOf<TransactionEntity?>(null) }
+    var sortMode by remember { mutableStateOf(TxSort.DATE) }
+
+    val sorted = remember(transactions, sortMode) {
+        when (sortMode) {
+            TxSort.DATE -> transactions.sortedByDescending { it.timestamp }
+            TxSort.BANK -> transactions.sortedWith(
+                compareBy<TransactionEntity> { it.account?.lowercase() ?: "￿" }
+                    .thenByDescending { it.timestamp }
+            )
+        }
+    }
 
     if (showAdd) {
         AddTransactionDialog(
@@ -87,21 +103,48 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
         )
     }
 
-    if (transactions.isEmpty()) {
-        EmptyState(
-            "No transactions in $label",
-            "Tap + to add one, or import your bank SMS from Settings."
-        )
-        return
-    }
-
-    LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        item { Spacer(Modifier.height(8.dp)) }
-        items(transactions, key = { it.id }) { tx ->
-            TransactionRow(tx, onClick = { details = tx })
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+    Column(Modifier.fillMaxWidth()) {
+        // Month navigator — step back/forward through months.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { vm.prevMonth() }) {
+                Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = "Previous month")
+            }
+            Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = { vm.nextMonth() }, enabled = !isCurrentMonth) {
+                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Next month")
+            }
         }
-        item { Spacer(Modifier.height(80.dp)) }
+
+        // Sort control.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Sort:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilterChip(selected = sortMode == TxSort.DATE, onClick = { sortMode = TxSort.DATE }, label = { Text("By date") })
+            FilterChip(selected = sortMode == TxSort.BANK, onClick = { sortMode = TxSort.BANK }, label = { Text("By bank") })
+        }
+
+        if (sorted.isEmpty()) {
+            EmptyState(
+                "No transactions in $label",
+                "Use the arrows above to see other months, tap + to add one, or import SMS from Settings."
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                item { Spacer(Modifier.height(8.dp)) }
+                items(sorted, key = { it.id }) { tx ->
+                    TransactionRow(tx, onClick = { details = tx })
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+                item { Spacer(Modifier.height(80.dp)) }
+            }
+        }
     }
 }
 

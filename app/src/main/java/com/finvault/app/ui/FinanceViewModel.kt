@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.finvault.app.backup.BackupManager
 import com.finvault.app.data.FinanceCalc
 import com.finvault.app.data.FinanceRepository
+import com.finvault.app.data.entities.AccountEntity
+import com.finvault.app.data.entities.AccountKind
 import com.finvault.app.data.entities.BudgetEntity
 import com.finvault.app.data.entities.ObligationEntity
 import com.finvault.app.data.entities.TransactionEntity
@@ -72,6 +74,15 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
                 .sortedByDescending { if (it.limit > 0) it.spent / it.limit else 0.0 }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // ---- Accounts: banks (money you hold) and credit lines ----
+    val banks: StateFlow<List<AccountEntity>> = repo.accounts
+        .map { list -> list.filter { it.kind == AccountKind.BANK } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val creditCards: StateFlow<List<AccountEntity>> = repo.accounts
+        .map { list -> list.filter { it.kind == AccountKind.CREDIT } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _suggestions = MutableStateFlow<List<BudgetSuggestion>>(emptyList())
     val suggestions: StateFlow<List<BudgetSuggestion>> = _suggestions.asStateFlow()
 
@@ -98,6 +109,11 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
     fun saveObligation(o: ObligationEntity) = viewModelScope.launch { repo.saveObligation(o) }
     fun markPaid(o: ObligationEntity) = viewModelScope.launch { repo.markObligationPaid(o) }
     fun deleteObligation(o: ObligationEntity) = viewModelScope.launch { repo.deleteObligation(o) }
+
+    // ---- Accounts ----
+    fun saveAccount(a: AccountEntity) = viewModelScope.launch { repo.saveAccount(a) }
+    fun updateAccount(a: AccountEntity) = viewModelScope.launch { repo.updateAccount(a) }
+    fun deleteAccount(a: AccountEntity) = viewModelScope.launch { repo.deleteAccount(a) }
 
     fun setBudget(category: String, limit: Double) = viewModelScope.launch { repo.setBudget(category, limit) }
     fun removeBudget(category: String) = viewModelScope.launch { repo.removeBudget(category) }

@@ -1,8 +1,10 @@
 package com.finvault.app.data
 
+import com.finvault.app.data.dao.AccountDao
 import com.finvault.app.data.dao.BudgetDao
 import com.finvault.app.data.dao.ObligationDao
 import com.finvault.app.data.dao.TransactionDao
+import com.finvault.app.data.entities.AccountEntity
 import com.finvault.app.data.entities.BudgetEntity
 import com.finvault.app.data.entities.ObligationEntity
 import com.finvault.app.data.entities.TransactionEntity
@@ -15,12 +17,14 @@ import java.time.YearMonth
 class FinanceRepository(
     private val txDao: TransactionDao,
     private val obligationDao: ObligationDao,
-    private val budgetDao: BudgetDao
+    private val budgetDao: BudgetDao,
+    private val accountDao: AccountDao
 ) {
 
     val allTransactions: Flow<List<TransactionEntity>> = txDao.observeAll()
     val allObligations: Flow<List<ObligationEntity>> = obligationDao.observeAll()
     val budgets: Flow<List<BudgetEntity>> = budgetDao.observeAll()
+    val accounts: Flow<List<AccountEntity>> = accountDao.observeAll()
 
     fun transactionsForMonth(ym: YearMonth): Flow<List<TransactionEntity>> =
         txDao.observeBetween(DateUtils.monthStart(ym), DateUtils.monthEndExclusive(ym))
@@ -116,6 +120,12 @@ class FinanceRepository(
     /** Sum of this month's still-unpaid active obligations. */
     suspend fun unpaidObligationsTotal(): Double =
         obligationStatuses().filter { !it.paidThisMonth }.sumOf { it.obligation.amount }
+
+    // ---- Accounts (banks + credit lines) ----
+
+    suspend fun saveAccount(a: AccountEntity): Long = accountDao.insert(a)
+    suspend fun updateAccount(a: AccountEntity) = accountDao.update(a)
+    suspend fun deleteAccount(a: AccountEntity) = accountDao.delete(a)
 
     // ---- Budgets ----
 
