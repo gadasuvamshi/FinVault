@@ -41,9 +41,11 @@ fun DashboardScreen(vm: FinanceViewModel) {
     val isCurrent by vm.isCurrentMonth.collectAsState()
     val summary by vm.summary.collectAsState()
     val obligations by vm.obligationStatuses.collectAsState()
+    val cards by vm.creditCards.collectAsState()
 
     val unpaid = obligations.filter { !it.paidThisMonth }
     val unpaidTotal = unpaid.sumOf { it.obligation.amount }
+    val creditOwed = cards.sumOf { it.spent }
     val maxCat = summary.byCategory.firstOrNull()?.amount ?: 1.0
 
     LazyColumn(
@@ -81,6 +83,36 @@ fun DashboardScreen(vm: FinanceViewModel) {
                 accent = if (summary.net >= 0) GreenUp else RedDown,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+
+        if (unpaidTotal > 0 || creditOwed > 0) {
+            item {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(
+                            "What you owe",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Total outstanding ${Format.money(unpaidTotal + creditOwed)}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "To pay this month ${Format.money(unpaidTotal)}  ·  Credit used ${Format.money(creditOwed)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
         }
 
         if (unpaid.isNotEmpty()) {

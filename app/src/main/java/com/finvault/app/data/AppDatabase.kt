@@ -20,7 +20,7 @@ import net.sqlcipher.database.SupportFactory
 
 @Database(
     entities = [TransactionEntity::class, ObligationEntity::class, BudgetEntity::class, AccountEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -47,6 +47,14 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+        /** v3 adds per-bank SMS-matching (last4) and a balance anchor timestamp. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `accounts` ADD COLUMN `last4` TEXT")
+                db.execSQL("ALTER TABLE `accounts` ADD COLUMN `balanceAsOf` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -65,7 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
 
             return Room.databaseBuilder(appContext, AppDatabase::class.java, "finvault.db")
                 .openHelperFactory(factory)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }

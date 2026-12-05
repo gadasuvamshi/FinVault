@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.finvault.app.backup.BackupManager
+import com.finvault.app.data.Direction
 import com.finvault.app.data.FinanceCalc
 import com.finvault.app.data.FinanceRepository
 import com.finvault.app.data.entities.AccountEntity
@@ -36,6 +37,9 @@ import java.time.format.DateTimeFormatter
 class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
 
     data class BudgetRow(val category: String, val spent: Double, val limit: Double)
+
+    /** A bank with its balance adjusted by matching SMS captured since it was set. */
+    data class BankView(val account: AccountEntity, val balance: Double, val fromSms: Double)
 
     private val monthLabelFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
     private val month = MutableStateFlow(DateUtils.currentYearMonth())
@@ -82,6 +86,18 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
     val creditCards: StateFlow<List<AccountEntity>> = repo.accounts
         .map { list -> list.filter { it.kind == AccountKind.CREDIT } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Banks with their balance auto-adjusted by matching SMS (by account last-4). */
+    val bankViews: StateFlow<List<BankView>> =
+        combine(repo.accounts, repo.allTransactions) { accts, txns ->
+            accts.filter { it.kind == AccountKind.BANK }.map { b ->
+                val last4 = b.last4
+                val delta = if (last4.isNullOrBlank()) 0.0 else txns
+                    .filter { it.account?.contains(last4) == true && it.timestamp > b.balanceAsOf }
+                    .sumOf { if (it.direction == Direction.CREDIT) it.amount else -it.amount }
+                BankView(b, b.balance + delta, delta)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _suggestions = MutableStateFlow<List<BudgetSuggestion>>(emptyList())
     val suggestions: StateFlow<List<BudgetSuggestion>> = _suggestions.asStateFlow()
