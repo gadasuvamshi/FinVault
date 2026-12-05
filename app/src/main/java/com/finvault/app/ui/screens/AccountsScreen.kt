@@ -56,18 +56,13 @@ fun AccountsScreen(vm: FinanceViewModel) {
     var editingCard by remember { mutableStateOf<AccountEntity?>(null) }
 
     if (addingBank) {
-        AddBankDialog(onDismiss = { addingBank = false },
-            onSave = { vm.saveAccount(it); addingBank = false })
+        BankDialog(existing = null, prefillBalance = null, onDismiss = { addingBank = false },
+            onSave = { vm.saveAccount(it); addingBank = false }, onDelete = null)
     }
     editingBank?.let { bv ->
-        BankBalanceDialog(
-            bv = bv,
-            onDismiss = { editingBank = null },
-            onSave = { amt -> vm.setBankBalance(bv, amt); editingBank = null },
-            onClear = if (bv.opening != null) {
-                { vm.clearBankOpening(bv); editingBank = null }
-            } else null
-        )
+        BankDialog(existing = bv.account, prefillBalance = bv.account.balance, onDismiss = { editingBank = null },
+            onSave = { vm.updateAccount(it); editingBank = null },
+            onDelete = { vm.deleteAccount(bv.account); editingBank = null })
     }
     if (addingCard) {
         CardDialog(existing = null, onDismiss = { addingCard = false },
@@ -91,16 +86,17 @@ fun AccountsScreen(vm: FinanceViewModel) {
         Spacer(Modifier.height(8.dp))
         if (banks.isEmpty()) {
             Text(
-                "Your bank accounts show up here on their own. Import your SMS (or just receive " +
-                    "one) and FinVault reads the bank and account from each message and keeps a " +
-                    "running balance — nothing to set up. Tap an account to tell it your real " +
-                    "balance once; it stays in sync after that.",
+                "Add the banks you use (HDFC, Axis…), your current balance, and the account's " +
+                    "last 4 digits (you'll see them in your SMS). FinVault then keeps that balance " +
+                    "updated from your messages — only the banks you add, nothing invented. Your " +
+                    "numbers stay on this phone, so the app is safe to share with anyone.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(8.dp))
         } else {
             banks.forEach { bv ->
+                val b = bv.account
                 val balanceColor = if (bv.balance >= 0) GreenUp else RedDown
                 Card(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { editingBank = bv },
@@ -112,21 +108,16 @@ fun AccountsScreen(vm: FinanceViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(bv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(b.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                             val sub = buildString {
-                                if (bv.last4.isNotBlank()) append("••${bv.last4}")
+                                if (!b.last4.isNullOrBlank()) append("••${b.last4}")
+                                else append("add last 4 digits to auto-update")
                                 if (bv.fromSms != 0.0) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append((if (bv.fromSms >= 0) "+" else "−") + Format.money(kotlin.math.abs(bv.fromSms)) + " from SMS")
-                                }
-                                if (bv.opening == null && bv.last4.isNotBlank()) {
-                                    if (isNotEmpty()) append(" · ")
-                                    append("tap to set balance")
+                                    append(" · " + (if (bv.fromSms >= 0) "+" else "−") +
+                                        Format.money(kotlin.math.abs(bv.fromSms)) + " since set")
                                 }
                             }
-                            if (sub.isNotBlank()) {
-                                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(Format.money(bv.balance), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold, color = balanceColor)
@@ -136,7 +127,7 @@ fun AccountsScreen(vm: FinanceViewModel) {
         }
         OutlinedButton(onClick = { addingBank = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Add, contentDescription = null)
-            Text("  Add a bank / wallet manually")
+            Text("  Add bank")
         }
 
         Spacer(Modifier.height(24.dp))
@@ -229,26 +220,31 @@ private fun CreditCardItem(c: AccountEntity, onClick: () -> Unit) {
     }
 }
 
-/** Tell a detected account its real current balance (set once; auto-updates after). */
+/** Add or edit one of your banks: name, current balance, and account last-4. */
 @Composable
-private fun BankBalanceDialog(
-    bv: FinanceViewModel.BankView,
+private fun BankDialog(
+    existing: AccountEntity?,
+    prefillBalance: Double?,
     onDismiss: () -> Unit,
-    onSave: (Double) -> Unit,
-    onClear: (() -> Unit)?
+    onSave: (AccountEntity) -> Unit,
+    onDelete: (() -> Unit)?
 ) {
-    var balance by remember { mutableStateOf(trimAmount(bv.balance)) }
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var balance by remember { mutableStateOf(prefillBalance?.let { trimAmount(it) } ?: "") }
+    var last4 by remember { mutableStateOf(existing?.last4 ?: "") }
     val amount = balance.toDoubleOrNull()
-    val title = buildString {
-        append(bv.name)
-        if (bv.last4.isNotBlank()) append(" ••${bv.last4}")
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(if (existing == null) "Add bank" else "Edit bank") },
         text = {
             Column {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text("Bank name (e.g. HDFC, Axis)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = balance,
                     onValueChange = { balance = it.filter { ch -> ch.isDigit() || ch == '.' } },
@@ -257,63 +253,18 @@ private fun BankBalanceDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
-                val net = bv.fromSms
-                Text(
-                    "Set what's in this account right now — FinVault keeps it updated from your " +
-                        "SMS from here on, so you only do this once." +
-                        if (net != 0.0) "\n\nTracked from SMS so far: " +
-                            (if (net >= 0) "+" else "−") + Format.money(kotlin.math.abs(net)) + "." else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = amount != null, onClick = { onSave(amount ?: 0.0) }) { Text("Save") }
-        },
-        dismissButton = {
-            Row {
-                if (onClear != null) {
-                    TextButton(onClick = onClear) { Text("Clear", color = RedDown) }
-                }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        }
-    )
-}
-
-/** Add a bank or wallet that has no SMS of its own (cash, a new account…). */
-@Composable
-private fun AddBankDialog(
-    onDismiss: () -> Unit,
-    onSave: (AccountEntity) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var balance by remember { mutableStateOf("") }
-    val amount = balance.toDoubleOrNull()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add a bank / wallet") },
-        text = {
-            Column {
                 OutlinedTextField(
-                    value = name, onValueChange = { name = it },
-                    label = { Text("Name (e.g. Cash, Wallet)") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = balance,
-                    onValueChange = { balance = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Balance (₹)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    value = last4,
+                    onValueChange = { last4 = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("Account last 4 digits") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Accounts that send SMS appear automatically — you only need this for cash or " +
-                        "an account with no messages.",
+                    "The last 4 digits are how FinVault links your SMS to this account (you'll find " +
+                        "them in any bank SMS, e.g. \"A/c XX1181\"). Enter the balance you have right " +
+                        "now — every matching SMS after this keeps it updated, so you set it just once.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -323,11 +274,23 @@ private fun AddBankDialog(
             TextButton(
                 enabled = name.isNotBlank() && amount != null,
                 onClick = {
-                    onSave(AccountEntity(name = name.trim(), kind = AccountKind.BANK, balance = amount ?: 0.0))
+                    onSave(
+                        (existing ?: AccountEntity(name = "", kind = AccountKind.BANK)).copy(
+                            name = name.trim(), kind = AccountKind.BANK, balance = amount ?: 0.0,
+                            last4 = last4.ifBlank { null }, balanceAsOf = System.currentTimeMillis()
+                        )
+                    )
                 }
             ) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) { Text("Delete", color = RedDown) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
     )
 }
 
