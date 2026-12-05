@@ -23,6 +23,25 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Generate a FIXED signing key once and commit it, so every future build
+      # signs with the same key and updates install over each other (no uninstall,
+      # no data loss). After the first commit this step does nothing.
+      - name: Ensure fixed signing keystore
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        run: |
+          if [ ! -f app/finvault-release.jks ]; then
+            keytool -genkeypair -noprompt \
+              -keystore app/finvault-release.jks \
+              -storepass finvault -keypass finvault -alias finvault \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=FinVault, O=Personal, C=IN"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f app/finvault-release.jks
+            git commit -m "ci: add fixed signing keystore for in-place updates [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 

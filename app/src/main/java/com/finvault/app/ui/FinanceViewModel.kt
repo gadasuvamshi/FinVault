@@ -103,10 +103,12 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
     fun removeBudget(category: String) = viewModelScope.launch { repo.removeBudget(category) }
     fun loadSuggestions() = viewModelScope.launch { _suggestions.value = repo.suggestBudgets(3) }
 
-    fun importSms(context: Context, days: Int) = viewModelScope.launch {
+    /** [days] <= 0 means import the entire SMS inbox (as far back as the phone keeps it). */
+    fun importSms(context: Context, days: Int = 0) = viewModelScope.launch {
         _message.value = "Reading your SMS…"
         try {
-            val since = System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
+            val since = if (days <= 0) 0L
+                        else System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
             val result = SmsImporter.importInbox(context, repo, since)
             _message.value = if (result.scanned == 0) {
                 "No SMS found to scan. Make sure SMS permission is allowed."

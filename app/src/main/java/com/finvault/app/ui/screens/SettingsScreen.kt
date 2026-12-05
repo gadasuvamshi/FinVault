@@ -100,7 +100,7 @@ fun SettingsScreen(vm: FinanceViewModel) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         if (result[Manifest.permission.READ_SMS] == true) {
-            vm.importSms(context, 120)
+            vm.importSms(context, 0)
         } else {
             vm.postMessage("SMS permission is needed to import transactions.")
         }
@@ -213,12 +213,16 @@ fun SettingsScreen(vm: FinanceViewModel) {
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
-                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
-                    if (granted) vm.importSms(context, 120)
-                    else smsPermLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                    try {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+                        if (granted) vm.importSms(context, 0)
+                        else smsPermLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                    } catch (e: Exception) {
+                        vm.postMessage("Couldn't start import: ${e.message ?: e.javaClass.simpleName}")
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Import last 120 days of SMS") }
+            ) { Text("Import all past SMS") }
         }
 
         Spacer(Modifier.height(12.dp))

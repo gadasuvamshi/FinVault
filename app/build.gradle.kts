@@ -18,10 +18,28 @@ android {
         vectorDrawables { useSupportLibrary = true }
     }
 
+    // A fixed signing key (committed once by CI) so every update installs over
+    // the previous one with your data intact. Falls back to the default debug
+    // key only until that keystore exists.
+    val keystoreFile = file("finvault-release.jks")
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            create("shared") {
+                storeFile = keystoreFile
+                storePassword = "finvault"
+                keyAlias = "finvault"
+                keyPassword = "finvault"
+            }
+        }
+    }
+
     buildTypes {
-        // Debug builds are what you'll install from CI (no signing key needed).
+        // Debug builds are what you'll install from CI.
         debug {
             isMinifyEnabled = false
+            if (keystoreFile.exists()) {
+                signingConfig = signingConfigs.getByName("shared")
+            }
         }
         release {
             isMinifyEnabled = false
