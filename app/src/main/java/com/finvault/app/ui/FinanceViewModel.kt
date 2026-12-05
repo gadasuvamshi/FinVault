@@ -129,7 +129,8 @@ class FinanceViewModel(private val repo: FinanceRepository) : ViewModel() {
             _message.value = if (result.scanned == 0) {
                 "No SMS found to scan. Make sure SMS permission is allowed."
             } else {
-                "Imported ${result.imported} new transactions from ${result.scanned} messages."
+                val base = "Imported ${result.imported} new transactions from ${result.scanned} messages."
+                if (result.billsFound > 0) "$base Found ${result.billsFound} bill(s) — see Bills." else base
             }
         } catch (e: Exception) {
             _message.value = "Couldn't import SMS: ${e.message ?: e.javaClass.simpleName}"

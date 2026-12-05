@@ -23,13 +23,16 @@ class SmsReceiver : BroadcastReceiver() {
         val timestamp = messages.first().timestampMillis.takeIf { it > 0 } ?: System.currentTimeMillis()
         val body = buildString { messages.forEach { append(it.displayMessageBody ?: "") } }
 
-        val parsed = SmsParser.parse(sender, body, timestamp) ?: return
+        val parsed = SmsParser.parse(sender, body, timestamp)
+        val bill = BillParser.parse(sender, body, timestamp)
+        if (parsed == null && bill == null) return
 
         val repo = (context.applicationContext as FinVaultApp).repository
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                repo.insertSmsTransaction(parsed)
+                if (parsed != null) repo.insertSmsTransaction(parsed)
+                if (bill != null) repo.upsertBillFromSms(bill)
             } catch (e: Exception) {
                 // Never let a capture failure crash; the message can still be imported later.
             } finally {

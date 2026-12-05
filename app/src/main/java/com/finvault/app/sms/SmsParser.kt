@@ -65,6 +65,13 @@ object SmsParser {
         if (body.isNullOrBlank()) return null
         val lower = body.lowercase()
 
+        // A statement / bill summary is a bill (handled by BillParser), not a spend —
+        // don't also log it as a transaction (would double-count).
+        if (lower.contains("total amount due") || lower.contains("minimum amount due") ||
+            lower.contains("min amount due") || lower.contains("amount payable") ||
+            lower.contains("statement")
+        ) return null
+
         // Skip OTPs / pending requests unless they clearly completed a payment.
         val looksLikeSkip = skipWords.any { lower.contains(it) }
         val hasDebit = debitWords.any { lower.contains(it) }

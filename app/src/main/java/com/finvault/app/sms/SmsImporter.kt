@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 /** One-off scan of the SMS inbox to backfill past transactions. */
 object SmsImporter {
 
-    data class Result(val scanned: Int, val imported: Int)
+    data class Result(val scanned: Int, val imported: Int, val billsFound: Int = 0)
 
     /**
      * Reads inbox messages received at or after [sinceMillis], parses the ones
@@ -24,6 +24,10 @@ object SmsImporter {
     ): Result = withContext(Dispatchers.IO) {
         var scanned = 0
         var imported = 0
+        var billsFound = 0
+        // Inbox is read newest-first, so the first statement we see per issuer
+        // is the most recent one — ignore older duplicates for that issuer.
+        val billIssuersSeen = HashSet<String>()
 
         val uri = Telephony.Sms.Inbox.CONTENT_URI
         val projection = arrayOf(
@@ -50,13 +54,20 @@ object SmsImporter {
                     val sender = if (addrIdx >= 0) c.getString(addrIdx) else null
                     val body = c.getString(bodyIdx) ?: continue
                     val date = c.getLong(dateIdx)
-                    val parsed = SmsParser.parse(sender, body, date) ?: continue
-                    if (repo.insertSmsTransaction(parsed)) imported++
+
+                    val parsed = SmsParser.parse(sender, body, date)
+                    if (parsed != null && repo.insertSmsTransaction(parsed)) imported++
+
+                    val bill = BillParser.parse(sender, body, date)
+                    if (bill != null && billIssuersSeen.add(bill.issuer.lowercase())) {
+                        repo.upsertBillFromSms(bill)
+                        billsFound++
+                    }
                 } catch (e: Exception) {
                     // Skip any single problematic message; never abort the whole import.
                 }
             }
         }
-        Result(scanned = scanned, imported = imported)
+        Result(scanned = scanned, imported = imported, billsFound = billsFound)
     }
 }
