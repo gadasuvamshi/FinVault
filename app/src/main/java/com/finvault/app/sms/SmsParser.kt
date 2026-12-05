@@ -21,6 +21,14 @@ object SmsParser {
         RegexOption.IGNORE_CASE
     )
 
+    // Fallback for banks (SBI, many UPI/coop banks) that state the amount WITHOUT a
+    // currency marker, e.g. "A/C X1234 debited by 500.0 on ...". Anchored to a
+    // transaction verb so it never grabs a reference/account number or a date.
+    private val amountAfterVerbRegex = Regex(
+        """(?:debited|credited|debit|credit|paid|sent|received|withdrawn|deposited|spent|transferred|trf)\s*(?:by|for|of|with|to)?\s*(?:rs|inr|₹)?\.?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val accountRegex = Regex(
         """(?:a\/c|ac|acct|account|card)\s*(?:no\.?|number)?\s*[xX*#]+\s*([0-9]{3,4})""",
         RegexOption.IGNORE_CASE
@@ -126,9 +134,13 @@ object SmsParser {
         text.indexOf(needle).let { if (it >= 0) it else null }
 
     private fun extractAmount(body: String): Double? {
-        val match = amountRegex.find(body) ?: return null
-        val raw = match.groupValues[1].replace(",", "")
-        return raw.toDoubleOrNull()
+        // Prefer an amount with an explicit currency marker (most reliable).
+        amountRegex.find(body)?.groupValues?.getOrNull(1)
+            ?.replace(",", "")?.toDoubleOrNull()?.let { return it }
+        // Fallback: a number right after a transaction verb (e.g. SBI "debited by 500.0").
+        amountAfterVerbRegex.find(body)?.groupValues?.getOrNull(1)
+            ?.replace(",", "")?.toDoubleOrNull()?.let { return it }
+        return null
     }
 
     private fun extractMerchant(body: String, direction: String): String? {

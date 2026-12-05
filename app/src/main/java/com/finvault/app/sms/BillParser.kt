@@ -34,9 +34,11 @@ object BillParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Day-of-month after a due/payable keyword, e.g. "due on 05-01-2026", "pay by 5th".
+    // Day-of-month after a due-DATE keyword, e.g. "due on 05-01-2026", "due date: 10/01",
+    // "pay by 5th". Deliberately requires on/by/date so it never grabs the day digit
+    // out of an amount like "amount due Rs 2,340".
     private val dueDayRegex = Regex(
-        """\b(?:due|payable|pay)\b[^0-9]{0,15}(\d{1,2})(?:st|nd|rd|th)?""",
+        """(?:due\s*(?:on|by|date\s*:?)|payable\s*(?:by|on)|pay\s*(?:by|before))\s*:?\s*(\d{1,2})(?:st|nd|rd|th)?""",
         RegexOption.IGNORE_CASE
     )
 
