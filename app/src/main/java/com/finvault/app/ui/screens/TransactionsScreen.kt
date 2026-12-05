@@ -58,6 +58,7 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
     val label by vm.monthLabel.collectAsState()
     val isCurrentMonth by vm.isCurrentMonth.collectAsState()
     var details by remember { mutableStateOf<TransactionEntity?>(null) }
+    var editing by remember { mutableStateOf<TransactionEntity?>(null) }
     var sortMode by remember { mutableStateOf(TxSort.DATE) }
 
     val sorted = remember(transactions, sortMode) {
@@ -99,7 +100,18 @@ fun TransactionsScreen(vm: FinanceViewModel, showAdd: Boolean, onAddHandled: () 
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { details = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { details = null }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = { editing = tx; details = null }) { Text("Correct") }
+            }
+        )
+    }
+
+    editing?.let { tx ->
+        EditTransactionDialog(
+            tx = tx,
+            onDismiss = { editing = null },
+            onSave = { updated -> vm.updateTransaction(updated); editing = null }
         )
     }
 
@@ -278,6 +290,104 @@ private fun AddTransactionDialog(
                     )
                 }
             ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditTransactionDialog(
+    tx: TransactionEntity,
+    onDismiss: () -> Unit,
+    onSave: (TransactionEntity) -> Unit
+) {
+    var amount by remember {
+        mutableStateOf(if (tx.amount == tx.amount.toLong().toDouble()) tx.amount.toLong().toString() else tx.amount.toString())
+    }
+    var direction by remember { mutableStateOf(tx.direction) }
+    var category by remember { mutableStateOf(tx.category) }
+    var merchant by remember { mutableStateOf(tx.merchant ?: "") }
+    var note by remember { mutableStateOf(tx.note ?: "") }
+    var catExpanded by remember { mutableStateOf(false) }
+
+    val amountValue = amount.toDoubleOrNull()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Correct transaction") },
+        text = {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = direction == Direction.DEBIT,
+                        onClick = { direction = Direction.DEBIT },
+                        label = { Text("Spent") }
+                    )
+                    FilterChip(
+                        selected = direction == Direction.CREDIT,
+                        onClick = { direction = Direction.CREDIT },
+                        label = { Text("Received") }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Amount (₹)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Category") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
+                        Categories.all.forEach { c ->
+                            DropdownMenuItem(text = { Text(c) }, onClick = { category = c; catExpanded = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = merchant,
+                    onValueChange = { merchant = it },
+                    label = { Text("Paid to / From (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amountValue != null && amountValue > 0,
+                onClick = {
+                    onSave(
+                        tx.copy(
+                            amount = amountValue!!,
+                            direction = direction,
+                            category = category,
+                            merchant = merchant.ifBlank { null },
+                            note = note.ifBlank { null }
+                        )
+                    )
+                }
+            ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

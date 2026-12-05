@@ -38,6 +38,14 @@ object SmsParser {
     private val creditWords = listOf(
         "credited", "credit", "received", "deposited", "added to", "refunded", "refund"
     )
+    // Phrases where the word "credit" means a credit FACILITY you just used
+    // (Amazon/axio Pay Later, "availed credit", LazyPay, Simpl…) — i.e. you SPENT
+    // / borrowed money, even though the SMS contains the word "credit".
+    private val spendDespiteCreditWord = listOf(
+        "pay later", "paylater", "availing", "availed", "avail credit",
+        "lazypay", "simpl", "credit of rs", "credit of inr"
+    )
+
     private val skipWords = listOf(
         "otp", "one time password", "requesting", "collect request",
         "requested money", "is requesting", "payment request",
@@ -68,8 +76,12 @@ object SmsParser {
         val amount = extractAmount(body) ?: return null
         if (amount <= 0.0) return null
 
-        // If both appear, prefer debit only when a debit verb comes first.
-        val direction = resolveDirection(lower, hasDebit, hasCredit)
+        // "Pay Later credit availed" and similar = money you spent/borrowed, not income.
+        val direction = if (spendDespiteCreditWord.any { lower.contains(it) }) {
+            Direction.DEBIT
+        } else {
+            resolveDirection(lower, hasDebit, hasCredit)
+        }
 
         val account = accountRegex.find(body)?.groupValues?.getOrNull(1)?.let { "xx$it" }
         val ref = refRegex.find(body)?.groupValues?.getOrNull(1)
